@@ -98,8 +98,16 @@ function HistoryItem({ session }) {
                             <span className="w-1 h-1 rounded-full bg-[#d0c4ba]" />
                             <span className="text-sm font-medium text-[#b0a49a]">{formattedTime} Uhr</span>
                         </div>
-                        <div className="text-[11px] font-mono text-[#b0a49a] tracking-widest uppercase">
-                            ID: {session.session_id?.substring(0, 8)}...
+                        <div className="text-[11px] font-mono text-[#b0a49a] tracking-widest uppercase flex items-center gap-2">
+                            <span>ID: {session.session_id?.substring(0, 8)}...</span>
+                            {session.view_mode && (
+                                <>
+                                    <span className="text-[#d0c4ba]">•</span>
+                                    <span className={`font-bold ${session.view_mode === 'sagittal' ? 'text-[#E8594F]' : 'text-[#3d3129]'}`}>
+                                        {session.view_mode === 'sagittal' ? 'Sagittal' : 'Frontal'}
+                                    </span>
+                                </>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -109,20 +117,17 @@ function HistoryItem({ session }) {
             {/* Content Area */}
             <div className="p-6">
                 <div className="grid grid-cols-3 gap-4 mb-6">
-                    <MetricBox 
-                        label="Max. Winkel" 
-                        value={`${Math.round(session.max_angle)}°`} 
-                        icon={<path d="M12 2v20m10-10H2" />} 
-                    />
-                    <MetricBox 
-                        label="FMS Score" 
-                        value={`${session.fms_score} / 3`} 
-                        status={session.fms_score >= 2 ? "success" : "warning"}
+                    <MetricBox
+                        label="FMS Score"
+                        value={session.fms_score !== null ? `${session.fms_score} / ${session.fms_max || '?'}` : '–'}
+                        status={session.fms_score !== null
+                            ? (session.fms_max > 0 && session.fms_score / session.fms_max >= 0.66 ? "success" : "warning")
+                            : "neutral"}
                         icon={<path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />}
                     />
-                    <MetricBox 
-                        label="Squats" 
-                        value={session.squat_count} 
+                    <MetricBox
+                        label="Squats"
+                        value={session.squat_count ?? '–'}
                         status="neutral"
                         icon={<path d="M13 10V3L4 14h7v7l9-11h-7z" />}
                     />
@@ -131,7 +136,7 @@ function HistoryItem({ session }) {
 
                 {session.video_url && (
                     <div className="relative rounded-2xl overflow-hidden shadow-sm bg-black aspect-video group/video">
-                        <video 
+                        <video
                             className="w-full h-full object-cover opacity-90 group-hover/video:opacity-100 transition-opacity"
                             src={`${CONFIG.VIDEO_BASE_URL}/videos/${session.video_url}`}
                             controls
@@ -148,7 +153,7 @@ function HistoryItem({ session }) {
                     </div>
                 )}
             </div>
-            
+
             <div className="absolute top-0 right-0 p-4 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button className="text-[#b0a49a] hover:text-[#E8594F] transition-colors">
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
