@@ -20,20 +20,21 @@ export default function PatientProgress({ history }) {
     );
   }
 
-  const progressData = [...history].reverse().map(session => {
+  const progressData = [...history].reverse().map((session, index, arr) => {
     const d = new Date(session._time);
     const dateStr = d.toLocaleDateString("de-DE", { day: '2-digit', month: '2-digit' });
-    
+
     let kneeFlexion = null, hipFlexion = null, valgus = null, symmetry = null;
+
     if (session.details) {
       const kf = session.details.sagittal?.find(c => c.id === "knee_flexion");
-      if (kf && kf.extractedValue !== null) kneeFlexion = Math.round(180 - kf.extractedValue);
+      if (kf && kf.extractedValue !== null) kneeFlexion = Math.round(kf.extractedValue);
 
       const hf = session.details.sagittal?.find(c => c.id === "hip_flexion");
-      if (hf && hf.extractedValue !== null) hipFlexion = Math.round(180 - hf.extractedValue);
+      if (hf && hf.extractedValue !== null) hipFlexion = Math.round(hf.extractedValue);
 
       const kv = session.details.frontal?.find(c => c.id === "knee_valgus");
-      if (kv && kv.extractedValue !== null) valgus = Math.round(100 - kv.extractedValue);
+      if (kv && kv.extractedValue !== null) valgus = Math.round(kv.extractedValue);
 
       const sym = session.details.frontal?.find(c => c.id === "lr_knee_asymmetry");
       if (sym && sym.extractedValue !== null) symmetry = Math.round(sym.extractedValue);
@@ -42,6 +43,7 @@ export default function PatientProgress({ history }) {
     return {
       date: dateStr,
       score: session.fms_score,
+      prevScore: index > 0 ? arr[index - 1].fms_score : null,
       kneeFlexion,
       hipFlexion,
       valgus,
@@ -51,14 +53,31 @@ export default function PatientProgress({ history }) {
 
   const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
+      const data = payload[0].payload;
+      const isScoreChart = payload.length === 1 && payload[0].name === "FMS Score";
+
       return (
         <div className="bg-white border border-[#f0e8e0] p-3 rounded-xl shadow-lg">
           <p className="text-xs text-[#b0a49a] font-semibold mb-2">{label}</p>
+
           {payload.map((entry, index) => (
             <p key={index} style={{ color: entry.color }} className="text-sm font-medium">
-              {entry.name}: {entry.value}
+              {isScoreChart ? "Aktueller FMS Score" : entry.name}: {entry.value}
             </p>
           ))}
+
+          {isScoreChart && data.prevScore !== null && (
+            <div className="mt-2 pt-2 border-t border-[#f0e8e0]">
+              <p className="text-xs text-[#b0a49a] font-medium">
+                Letzter FMS Score: {data.prevScore}
+              </p>
+              {data.score !== data.prevScore && (
+                <p className={`text-xs font-bold mt-0.5 ${data.score > data.prevScore ? "text-green-500" : "text-red-500"}`}>
+                  {data.score > data.prevScore ? "↗ Verbesserung" : "↘ Verschlechterung"} ({data.score > data.prevScore ? '+' : ''}{data.score - data.prevScore})
+                </p>
+              )}
+            </div>
+          )}
         </div>
       );
     }
@@ -83,7 +102,7 @@ export default function PatientProgress({ history }) {
 
       <div className="grid grid-cols-2 gap-8">
         <Card title="Squat Tiefe (Flexion)">
-          <div className="text-xs text-[#b0a49a] mb-4">Höhere Werte = Tieferer Squat</div>
+          <div className="text-xs text-[#b0a49a] mb-4">Niedrigere Werte = Tieferer Squat</div>
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={progressData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>

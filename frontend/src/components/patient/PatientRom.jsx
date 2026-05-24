@@ -14,12 +14,48 @@ import {
 
 // Optimal values based on FMS criteria (Score 3 thresholds)
 const OPTIMAL_THRESHOLDS = {
-  knee_flexion: { target: 120, label: "Knie-Flexion (°)", unit: "°", direction: "higher_is_better" },
-  hip_flexion: { target: 110, label: "Hüft-Flexion (°)", unit: "°", direction: "higher_is_better" },
-  ankle_dorsiflexion: { target: 30, label: "Dorsalflexion (°)", unit: "°", direction: "higher_is_better" },
-  trunk_forward_lean: { target: 0, label: "Trunk-Vorneigung (°)", unit: "°", direction: "lower_is_better" },
-  knee_valgus: { target: 0, label: "Knie-Valgus (°)", unit: "°", direction: "lower_is_better" },
+  knee_flexion: { target: 60, label: "Knie-Flexion (°)", unit: "°", direction: "lower_is_better" },
+  hip_flexion: { target: 70, label: "Hüft-Flexion (°)", unit: "°", direction: "lower_is_better" },
+  ankle_dorsiflexion: { target: 30, label: "Dorsalflexion (°)", unit: "°", direction: "lower_is_better" },
+  trunk_forward_lean: { target: 15, label: "Trunk-Vorneigung (°)", unit: "°", direction: "lower_is_better" },
+  knee_valgus: { target: 5, label: "Knie-Valgus (°)", unit: "°", direction: "lower_is_better" },
 };
+
+function getAverageOfProminentPeaks(data, key, mode) {
+  const values = data.map(d => d[key]).filter(v => v !== null && v !== undefined);
+  if (values.length === 0) return 0;
+  
+  const maxVal = Math.max(...values);
+  const minVal = Math.min(...values);
+  if (maxVal === minVal) return maxVal;
+  
+  const range = maxVal - minVal;
+  const threshold = mode === 'max' ? maxVal - range * 0.4 : minVal + range * 0.4;
+  const windowSize = 15;
+  const peaks = [];
+  
+  for (let i = 0; i < values.length; i++) {
+    const val = values[i];
+    if ((mode === 'max' && val < threshold) || (mode === 'min' && val > threshold)) continue;
+    
+    const start = Math.max(0, i - windowSize);
+    const end = Math.min(values.length - 1, i + windowSize);
+    let isExtremum = true;
+    for (let j = start; j <= end; j++) {
+      if (i === j) continue;
+      if ((mode === 'max' && values[j] > val) || (mode === 'min' && values[j] < val)) {
+        isExtremum = false; break;
+      }
+    }
+    if (isExtremum) {
+      peaks.push(val);
+      i += windowSize;
+    }
+  }
+  
+  if (peaks.length === 0) return mode === 'max' ? Math.round(maxVal) : Math.round(minVal);
+  return Math.round(peaks.reduce((a,b)=>a+b,0)/peaks.length);
+}
 
 export default function PatientRom({ history }) {
   if (!history || history.length === 0) {
@@ -35,26 +71,30 @@ export default function PatientRom({ history }) {
   const tableData = history.map(session => {
     const d = new Date(session._time);
     const dateStr = d.toLocaleDateString("de-DE", { day: '2-digit', month: '2-digit', year: 'numeric' });
-    
+
     let kf = "-", hf = "-", ad = "-", tl = "-", kv = "-";
-    
-    if (session.details) {
-      // Sagittal
-      const kfRaw = session.details.sagittal?.find(c => c.id === "knee_flexion")?.extractedValue;
-      if (kfRaw !== null && kfRaw !== undefined) kf = Math.round(180 - kfRaw);
 
-      const hfRaw = session.details.sagittal?.find(c => c.id === "hip_flexion")?.extractedValue;
-      if (hfRaw !== null && hfRaw !== undefined) hf = Math.round(180 - hfRaw);
+    if (session.sagittalFrames && session.sagittalFrames.length > 0) {
+      const sagData = session.sagittalFrames.map(f => ({
+        kneeFlexion: f.knee_angle ? parseFloat(f.knee_angle) : null,
+        hipFlexion: f.hip_angle ? parseFloat(f.hip_angle) : null,
+        ankleAngle: f.ankle_angle ? parseFloat(f.ankle_angle) : null,
+        trunkLean: f.trunk_lean_angle ? Math.abs(parseFloat(f.trunk_lean_angle)) : null,
+      }));
+      kf = getAverageOfProminentPeaks(sagData, 'kneeFlexion', 'min');
+      hf = getAverageOfProminentPeaks(sagData, 'hipFlexion', 'min');
+      ad = getAverageOfProminentPeaks(sagData, 'ankleAngle', 'min');
+      tl = getAverageOfProminentPeaks(sagData, 'trunkLean', 'max');
+    }
 
-      const adRaw = session.details.sagittal?.find(c => c.id === "ankle_dorsiflexion")?.extractedValue;
-      if (adRaw !== null && adRaw !== undefined) ad = Math.round(adRaw);
-
-      const tlRaw = session.details.sagittal?.find(c => c.id === "trunk_forward_lean")?.extractedValue;
-      if (tlRaw !== null && tlRaw !== undefined) tl = Math.round(Math.abs(tlRaw));
-
-      // Frontal
-      const kvRaw = session.details.frontal?.find(c => c.id === "knee_valgus")?.extractedValue;
-      if (kvRaw !== null && kvRaw !== undefined) kv = Math.round(100 - kvRaw);
+    if (session.frontalFrames && session.frontalFrames.length > 0) {
+      const froData = session.frontalFrames.map(f => {
+        const lAlign = f.left_alignment ? 100 - parseFloat(f.left_alignment) : null;
+        const rAlign = f.right_alignment ? 100 - parseFloat(f.right_alignment) : null;
+        const maxValgus = (lAlign !== null && rAlign !== null) ? Math.max(lAlign, rAlign) : null;
+        return { valgus: maxValgus };
+      });
+      kv = getAverageOfProminentPeaks(froData, 'valgus', 'max');
     }
 
     return {
@@ -74,31 +114,26 @@ export default function PatientRom({ history }) {
     if (key === 'knee_valgus') rawValue = latestSession.kv;
 
     const value = rawValue !== "-" ? rawValue : 0;
-    
-    // Difference from optimal. 
-    // If higher is better (flexion): difference = value - target. (e.g. 100 - 120 = -20)
-    // If lower is better (lean/valgus): difference = target - value. (e.g. 0 - 15 = -15)
-    // Negative difference means it falls short of optimal.
-    const diff = config.direction === "higher_is_better" 
-      ? value - config.target 
-      : config.target - value;
+
+    const isGood = config.direction === "lower_is_better"
+      ? value <= config.target
+      : value >= config.target;
 
     return {
       name: config.label,
       value,
       target: config.target,
-      diff,
-      isGood: diff >= 0
+      isGood
     };
   });
 
   return (
     <div className="flex flex-col gap-10">
-      
-      {/* ─── BUTTERFLY CHART (LATEST SESSION) ─── */}
-      <Card title={`ROM Abweichung vom Optimum (Letzte Session: ${latestSession.date})`}>
+
+      {/* ─── AVERAGE PEAKS CHART (LATEST SESSION) ─── */}
+      <Card title={`ROM Peak-Durchschnittswerte (Letzte Session: ${latestSession.date})`}>
         <div className="text-sm text-[#b0a49a] mb-6">
-          Dieser Graph zeigt die Differenz zwischen den gemessenen Winkeln und den optimalen FMS Score 3 Schwellenwerten. Balken nach links (rot) deuten auf ein Defizit hin.
+          Dieser Graph zeigt die durchschnittlichen Peak-Winkel (z.B. der tiefste Punkt im Squat) der letzten Session im Vergleich zu den FMS-Schwellenwerten.
         </div>
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
@@ -110,27 +145,23 @@ export default function PatientRom({ history }) {
               <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={true} stroke="#f5f0ea" />
               <XAxis type="number" tick={{ fill: '#b0a49a', fontSize: 12 }} />
               <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: '#3d3129', fontSize: 12, fontWeight: 500 }} width={180} />
-              <Tooltip 
-                cursor={{fill: '#faf5f0'}}
+              <Tooltip
+                cursor={{ fill: '#faf5f0' }}
                 content={({ active, payload }) => {
                   if (active && payload && payload.length) {
                     const data = payload[0].payload;
                     return (
                       <div className="bg-white border border-[#f0e8e0] p-3 rounded-xl shadow-lg">
                         <p className="text-sm font-bold text-[#3d3129] mb-1">{data.name}</p>
-                        <p className="text-xs text-[#b0a49a]">Gemessen: <span className="text-[#3d3129] font-semibold">{data.value}°</span></p>
-                        <p className="text-xs text-[#b0a49a]">Optimum: <span className="text-[#3d3129] font-semibold">{data.target}°</span></p>
-                        <p className={`text-xs font-semibold mt-1 ${data.isGood ? 'text-green-600' : 'text-red-500'}`}>
-                          Abweichung: {data.diff > 0 ? '+' : ''}{data.diff}°
-                        </p>
+                        <p className="text-xs text-[#b0a49a]">Gemessen (Ø Peak): <span className="text-[#3d3129] font-semibold">{data.value}°</span></p>
+                        <p className="text-xs text-[#b0a49a]">Zielwert: <span className="text-[#3d3129] font-semibold">{data.direction === "lower_is_better" ? "≤ " : "≥ "}{data.target}°</span></p>
                       </div>
                     );
                   }
                   return null;
                 }}
               />
-              <ReferenceLine x={0} stroke="#b0a49a" strokeWidth={2} />
-              <Bar dataKey="diff" radius={[0, 4, 4, 0]} barSize={24}>
+              <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={24}>
                 {chartData.map((entry, index) => (
                   <Cell key={`cell-${index}`} fill={entry.isGood ? "#8cb369" : "#E8594F"} />
                 ))}

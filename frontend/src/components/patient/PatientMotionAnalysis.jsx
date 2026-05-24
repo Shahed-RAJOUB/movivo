@@ -27,37 +27,62 @@ const CustomTooltip = ({ active, payload, label }) => {
   return null;
 };
 
+function getAverageOfProminentPeaks(data, key, mode) {
+  const values = data.map(d => d[key]).filter(v => v !== null && v !== undefined);
+  if (values.length === 0) return 0;
+  
+  const maxVal = Math.max(...values);
+  const minVal = Math.min(...values);
+  if (maxVal === minVal) return maxVal;
+  
+  const range = maxVal - minVal;
+  const threshold = mode === 'max' ? maxVal - range * 0.4 : minVal + range * 0.4;
+  const windowSize = 15;
+  const peaks = [];
+  
+  for (let i = 0; i < values.length; i++) {
+    const val = values[i];
+    if ((mode === 'max' && val < threshold) || (mode === 'min' && val > threshold)) continue;
+    
+    const start = Math.max(0, i - windowSize);
+    const end = Math.min(values.length - 1, i + windowSize);
+    let isExtremum = true;
+    for (let j = start; j <= end; j++) {
+      if (i === j) continue;
+      if ((mode === 'max' && values[j] > val) || (mode === 'min' && values[j] < val)) {
+        isExtremum = false; break;
+      }
+    }
+    if (isExtremum) {
+      peaks.push(val);
+      i += windowSize;
+    }
+  }
+  
+  if (peaks.length === 0) return mode === 'max' ? Math.round(maxVal) : Math.round(minVal);
+  return Math.round(peaks.reduce((a,b)=>a+b,0)/peaks.length);
+}
+
 // Component for rendering a Sagittal Graph
 function SagittalGraph({ frames, title }) {
   if (!frames || frames.length === 0) return null;
 
-  let peakValues = { knee: 0, hip: 0, ankle: 0, trunk: 0 };
-  let peakTimes = { knee: 0, hip: 0, ankle: 0, trunk: 0 };
+  const startTime = frames.length > 0 ? new Date(frames[0]._time).getTime() : 0;
 
-  const chartData = frames.map(frame => {
-    const timeInSeconds = frame.frame_number ? (frame.frame_number / 30).toFixed(1) : 0;
+  const chartData = frames.map((frame, i) => {
+    let timeInSeconds = 0;
+    if (frame.frame_number) {
+      timeInSeconds = (frame.frame_number / 30).toFixed(1);
+    } else if (frame._time) {
+      timeInSeconds = ((new Date(frame._time).getTime() - startTime) / 1000).toFixed(1);
+    } else {
+      timeInSeconds = (i * 0.1).toFixed(1);
+    }
     
-    const kneeFlexion = frame.knee_angle ? 180 - parseFloat(frame.knee_angle) : null;
-    const hipFlexion = frame.hip_angle ? 180 - parseFloat(frame.hip_angle) : null;
+    const kneeFlexion = frame.knee_angle ? parseFloat(frame.knee_angle) : null;
+    const hipFlexion = frame.hip_angle ? parseFloat(frame.hip_angle) : null;
     const ankleAngle = frame.ankle_angle ? parseFloat(frame.ankle_angle) : null;
     const trunkLean = frame.trunk_lean_angle ? Math.abs(parseFloat(frame.trunk_lean_angle)) : null;
-
-    if (kneeFlexion !== null && kneeFlexion > peakValues.knee) {
-      peakValues.knee = Math.round(kneeFlexion);
-      peakTimes.knee = timeInSeconds;
-    }
-    if (hipFlexion !== null && hipFlexion > peakValues.hip) {
-      peakValues.hip = Math.round(hipFlexion);
-      peakTimes.hip = timeInSeconds;
-    }
-    if (ankleAngle !== null && ankleAngle > peakValues.ankle) {
-      peakValues.ankle = Math.round(ankleAngle);
-      peakTimes.ankle = timeInSeconds;
-    }
-    if (trunkLean !== null && trunkLean > peakValues.trunk) {
-      peakValues.trunk = Math.round(trunkLean);
-      peakTimes.trunk = timeInSeconds;
-    }
 
     return {
       time: timeInSeconds,
@@ -67,6 +92,11 @@ function SagittalGraph({ frames, title }) {
       trunkLean: trunkLean ? Math.round(trunkLean) : null,
     };
   });
+
+  const avgKnee = getAverageOfProminentPeaks(chartData, 'kneeFlexion', 'min');
+  const avgHip = getAverageOfProminentPeaks(chartData, 'hipFlexion', 'min');
+  const avgAnkle = getAverageOfProminentPeaks(chartData, 'ankleAngle', 'min');
+  const avgTrunk = getAverageOfProminentPeaks(chartData, 'trunkLean', 'max');
 
   return (
     <Card title={title}>
@@ -87,24 +117,20 @@ function SagittalGraph({ frames, title }) {
       </div>
       <div className="grid grid-cols-4 gap-4 mt-8">
         <div className="bg-[#faf5f0] p-4 rounded-xl text-center">
-          <div className="text-xs text-[#b0a49a] mb-1">Knie (Peak)</div>
-          <div className="text-2xl font-bold text-[#3b82f6]">{peakValues.knee}°</div>
-          <div className="text-[10px] text-[#b0a49a] mt-1">bei {peakTimes.knee}s</div>
+          <div className="text-xs text-[#b0a49a] mb-1">Knie (Ø Peak)</div>
+          <div className="text-2xl font-bold text-[#3b82f6]">{avgKnee}°</div>
         </div>
         <div className="bg-[#faf5f0] p-4 rounded-xl text-center">
-          <div className="text-xs text-[#b0a49a] mb-1">Hüfte (Peak)</div>
-          <div className="text-2xl font-bold text-[#E8594F]">{peakValues.hip}°</div>
-          <div className="text-[10px] text-[#b0a49a] mt-1">bei {peakTimes.hip}s</div>
+          <div className="text-xs text-[#b0a49a] mb-1">Hüfte (Ø Peak)</div>
+          <div className="text-2xl font-bold text-[#E8594F]">{avgHip}°</div>
         </div>
         <div className="bg-[#faf5f0] p-4 rounded-xl text-center">
-          <div className="text-xs text-[#b0a49a] mb-1">Sprunggelenk</div>
-          <div className="text-2xl font-bold text-[#10b981]">{peakValues.ankle}°</div>
-          <div className="text-[10px] text-[#b0a49a] mt-1">bei {peakTimes.ankle}s</div>
+          <div className="text-xs text-[#b0a49a] mb-1">Sprunggelenk (Ø Peak)</div>
+          <div className="text-2xl font-bold text-[#10b981]">{avgAnkle}°</div>
         </div>
         <div className="bg-[#faf5f0] p-4 rounded-xl text-center">
-          <div className="text-xs text-[#b0a49a] mb-1">Trunk (Max)</div>
-          <div className="text-2xl font-bold text-[#8b5cf6]">{peakValues.trunk}°</div>
-          <div className="text-[10px] text-[#b0a49a] mt-1">bei {peakTimes.trunk}s</div>
+          <div className="text-xs text-[#b0a49a] mb-1">Trunk (Ø Max)</div>
+          <div className="text-2xl font-bold text-[#8b5cf6]">{avgTrunk}°</div>
         </div>
       </div>
     </Card>
@@ -115,41 +141,25 @@ function SagittalGraph({ frames, title }) {
 function FrontalGraph({ frames, title }) {
   if (!frames || frames.length === 0) return null;
 
-  let peakValues = { leftKnee: 0, rightKnee: 0, asymmetry: 0, valgus: 0 };
-  let peakTimes = { leftKnee: 0, rightKnee: 0, asymmetry: 0, valgus: 0 };
+  const startTime = frames.length > 0 ? new Date(frames[0]._time).getTime() : 0;
 
-  const chartData = frames.map(frame => {
-    const timeInSeconds = frame.frame_number ? (frame.frame_number / 30).toFixed(1) : 0;
+  const chartData = frames.map((frame, i) => {
+    let timeInSeconds = 0;
+    if (frame.frame_number) {
+      timeInSeconds = (frame.frame_number / 30).toFixed(1);
+    } else if (frame._time) {
+      timeInSeconds = ((new Date(frame._time).getTime() - startTime) / 1000).toFixed(1);
+    } else {
+      timeInSeconds = (i * 0.1).toFixed(1);
+    }
     
-    // For knees, we plot raw angles (closer to 0 is deeper in front view)
-    // Or we plot flexion (180 - angle) for consistency
-    const leftKnee = frame.left_knee_angle ? 180 - parseFloat(frame.left_knee_angle) : null;
-    const rightKnee = frame.right_knee_angle ? 180 - parseFloat(frame.right_knee_angle) : null;
-    
-    // Asymmetry is 0-100%, we track it raw
+    const leftKnee = frame.left_knee_angle ? parseFloat(frame.left_knee_angle) : null;
+    const rightKnee = frame.right_knee_angle ? parseFloat(frame.right_knee_angle) : null;
     const asymmetry = frame.knee_symmetry ? parseFloat(frame.knee_symmetry) : null;
     
-    // Valgus deviation: worst of left/right alignment
     const lAlign = frame.left_alignment ? 100 - parseFloat(frame.left_alignment) : null;
     const rAlign = frame.right_alignment ? 100 - parseFloat(frame.right_alignment) : null;
     const maxValgus = (lAlign !== null && rAlign !== null) ? Math.max(lAlign, rAlign) : null;
-
-    if (leftKnee !== null && leftKnee > peakValues.leftKnee) {
-      peakValues.leftKnee = Math.round(leftKnee);
-      peakTimes.leftKnee = timeInSeconds;
-    }
-    if (rightKnee !== null && rightKnee > peakValues.rightKnee) {
-      peakValues.rightKnee = Math.round(rightKnee);
-      peakTimes.rightKnee = timeInSeconds;
-    }
-    if (asymmetry !== null && asymmetry > peakValues.asymmetry) {
-      peakValues.asymmetry = Math.round(asymmetry);
-      peakTimes.asymmetry = timeInSeconds;
-    }
-    if (maxValgus !== null && maxValgus > peakValues.valgus) {
-      peakValues.valgus = Math.round(maxValgus);
-      peakTimes.valgus = timeInSeconds;
-    }
 
     return {
       time: timeInSeconds,
@@ -159,6 +169,11 @@ function FrontalGraph({ frames, title }) {
       valgus: maxValgus ? Math.round(maxValgus) : null,
     };
   });
+
+  const avgLeftKnee = getAverageOfProminentPeaks(chartData, 'leftKnee', 'min');
+  const avgRightKnee = getAverageOfProminentPeaks(chartData, 'rightKnee', 'min');
+  const avgAsymmetry = getAverageOfProminentPeaks(chartData, 'asymmetry', 'min');
+  const avgValgus = getAverageOfProminentPeaks(chartData, 'valgus', 'max');
 
   return (
     <Card title={title}>
@@ -179,24 +194,20 @@ function FrontalGraph({ frames, title }) {
       </div>
       <div className="grid grid-cols-4 gap-4 mt-8">
         <div className="bg-[#faf5f0] p-4 rounded-xl text-center">
-          <div className="text-xs text-[#b0a49a] mb-1">Knie L (Peak)</div>
-          <div className="text-2xl font-bold text-[#3b82f6]">{peakValues.leftKnee}°</div>
-          <div className="text-[10px] text-[#b0a49a] mt-1">bei {peakTimes.leftKnee}s</div>
+          <div className="text-xs text-[#b0a49a] mb-1">Knie L (Ø Peak)</div>
+          <div className="text-2xl font-bold text-[#3b82f6]">{avgLeftKnee}°</div>
         </div>
         <div className="bg-[#faf5f0] p-4 rounded-xl text-center">
-          <div className="text-xs text-[#b0a49a] mb-1">Knie R (Peak)</div>
-          <div className="text-2xl font-bold text-[#E8594F]">{peakValues.rightKnee}°</div>
-          <div className="text-[10px] text-[#b0a49a] mt-1">bei {peakTimes.rightKnee}s</div>
+          <div className="text-xs text-[#b0a49a] mb-1">Knie R (Ø Peak)</div>
+          <div className="text-2xl font-bold text-[#E8594F]">{avgRightKnee}°</div>
         </div>
         <div className="bg-[#faf5f0] p-4 rounded-xl text-center">
-          <div className="text-xs text-[#b0a49a] mb-1">Symmetrie (Peak)</div>
-          <div className="text-2xl font-bold text-[#10b981]">{peakValues.asymmetry}%</div>
-          <div className="text-[10px] text-[#b0a49a] mt-1">bei {peakTimes.asymmetry}s</div>
+          <div className="text-xs text-[#b0a49a] mb-1">Symmetrie (Ø Peak)</div>
+          <div className="text-2xl font-bold text-[#10b981]">{avgAsymmetry}%</div>
         </div>
         <div className="bg-[#faf5f0] p-4 rounded-xl text-center">
-          <div className="text-xs text-[#b0a49a] mb-1">Valgus (Max)</div>
-          <div className="text-2xl font-bold text-[#8b5cf6]">{peakValues.valgus}°</div>
-          <div className="text-[10px] text-[#b0a49a] mt-1">bei {peakTimes.valgus}s</div>
+          <div className="text-xs text-[#b0a49a] mb-1">Valgus (Ø Max)</div>
+          <div className="text-2xl font-bold text-[#8b5cf6]">{avgValgus}°</div>
         </div>
       </div>
     </Card>

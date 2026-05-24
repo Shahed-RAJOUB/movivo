@@ -101,7 +101,7 @@ app.get("/api/history/:patientName", async (req, res) => {
                     ...session,
                     fms_score: scoring.totalScore,
                     fms_max: scoring.maxPossible,
-                    squat_count: session.squat_count,
+                    squat_count: scoring.squatCount,
                     details: {
                         sagittal: scoring.sagittal,
                         frontal: scoring.frontal
