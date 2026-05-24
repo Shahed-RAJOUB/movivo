@@ -55,14 +55,14 @@ export default function PatientsPage() {
             {patients.map((p) => (
               <tr key={p.id} onClick={() => navigate(`/patients/${p.id}`)}
                 className="border-b border-[#f5f0ea] hover:bg-[#faf5f0] cursor-pointer transition-colors">
-                <td className="py-2.5 text-[#3d3129]">{p.firstName}</td>
-                <td className="text-[#3d3129]">{p.surname}</td>
+                <td className="py-2.5 text-[#3d3129]">{p.surname}</td>
+                <td className="text-[#3d3129]">{p.firstName}</td>
                 <td className="text-[#6b5e54">{calculateAge(p.birthDate)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </Card>
-    </div>  
+    </div>
   );
 }
