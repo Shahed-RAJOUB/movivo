@@ -11,7 +11,7 @@ export default function PatientHistory({ patient }) {
     useEffect(() => {
         if (patient) {
             setLoading(true);
-            const fullName = `${patient.surname} ${patient.firstName}`;
+            const fullName = `${patient.firstName} ${patient.surname}`;
             fetch(`${CONFIG.API_BASE_URL}/api/history/${encodeURIComponent(fullName)}`)
                 .then(res => res.json())
 
