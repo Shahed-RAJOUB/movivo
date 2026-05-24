@@ -59,7 +59,7 @@ export default function PatientDetailPage() {
   useEffect(() => {
     if (patient) {
       setHistoryLoading(true);
-      const fullName = `${patient.surname} ${patient.firstName}`;
+      const fullName = `${patient.firstName} ${patient.surname}`;
       fetch(`${CONFIG.API_BASE_URL}/api/history/${encodeURIComponent(fullName)}`)
         .then(res => res.json())
         .then(data => {
@@ -107,7 +107,7 @@ export default function PatientDetailPage() {
         gender: field === "gender" ? value : gender,
       };
 
-      const fullName = `${updatedData.surname} ${updatedData.firstName}`;
+      const fullName = `${updatedData.firstName} ${updatedData.surname}`;
 
       setLastSavedData({
         firstName: patient.firstName,
@@ -133,7 +133,7 @@ export default function PatientDetailPage() {
   const handleUndo = async () => {
     if (!lastSavedData) return;
 
-    const fullName = `${lastSavedData.surname} ${lastSavedData.firstName}`;
+    const fullName = `${lastSavedData.firstName} ${lastSavedData.surname}`;
 
     await updateDoc(doc(db, "patients", id), {
       ...lastSavedData,
@@ -155,7 +155,7 @@ export default function PatientDetailPage() {
   };
 
   const startAssessment = async (viewMode) => {
-    const fullName = `${surname} ${name}`;
+    const fullName = `${name} ${surname}`;
     try {
       await fetch(`${CONFIG.VIDEO_BASE_URL}/api/start_recording`, {
         method: 'POST',
