@@ -63,6 +63,6 @@ export default function PatientsPage() {
           </tbody>
         </table>
       </Card>
-    </div>  
+    </div>
   );
 }

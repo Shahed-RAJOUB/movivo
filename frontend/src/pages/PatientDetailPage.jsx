@@ -5,6 +5,10 @@ import { doc, getDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import { theme } from "../theme/theme";
 import Card from "../components/shared/Card";
 import PatientHistory from "../components/patient/PatientHistory";
+import { CONFIG } from "../config";
+import PatientProgress from "../components/patient/PatientProgress";
+import PatientRom from "../components/patient/PatientRom";
+import PatientMotionAnalysis from "../components/patient/PatientMotionAnalysis";
 
 
 export default function PatientDetailPage() {
@@ -13,6 +17,8 @@ export default function PatientDetailPage() {
 
   const [patient, setPatient] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [editingField, setEditingField] = useState(null);
 
   const [name, setName] = useState("");
@@ -25,7 +31,7 @@ export default function PatientDetailPage() {
   const [lastSavedData, setLastSavedData] = useState(null);
 
   const [deleting, setDeleting] = useState(false);
-  
+
   const [activeTab, setActiveTab] = useState("overview"); // "overview" or "history"
 
 
@@ -49,6 +55,24 @@ export default function PatientDetailPage() {
 
     fetchPatient();
   }, [id]);
+
+  useEffect(() => {
+    if (patient) {
+      setHistoryLoading(true);
+      const fullName = `${patient.firstName} ${patient.surname}`;
+      fetch(`${CONFIG.API_BASE_URL}/api/history/${encodeURIComponent(fullName)}`)
+        .then(res => res.json())
+        .then(data => {
+          const sortedData = data.sort((a, b) => new Date(b._time) - new Date(a._time));
+          setHistory(sortedData);
+          setHistoryLoading(false);
+        })
+        .catch(err => {
+          console.error("Error fetching history:", err);
+          setHistoryLoading(false);
+        });
+    }
+  }, [patient]);
 
 
 
@@ -83,7 +107,7 @@ export default function PatientDetailPage() {
         gender: field === "gender" ? value : gender,
       };
 
-      const fullName = `${updatedData.surname} ${updatedData.firstName}`;
+      const fullName = `${updatedData.firstName} ${updatedData.surname}`;
 
       setLastSavedData({
         firstName: patient.firstName,
@@ -109,7 +133,7 @@ export default function PatientDetailPage() {
   const handleUndo = async () => {
     if (!lastSavedData) return;
 
-    const fullName = `${lastSavedData.surname} ${lastSavedData.firstName}`;
+    const fullName = `${lastSavedData.firstName} ${lastSavedData.surname}`;
 
     await updateDoc(doc(db, "patients", id), {
       ...lastSavedData,
@@ -128,6 +152,31 @@ export default function PatientDetailPage() {
     setDeleting(true);
     await deleteDoc(doc(db, "patients", id));
     navigate("/patients");
+  };
+
+  const startAssessment = async (viewMode) => {
+    const fullName = `${name} ${surname}`;
+    try {
+      await fetch(`${CONFIG.VIDEO_BASE_URL}/api/start_recording`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patient_id: id,
+          patient_name: fullName,
+          view_mode: viewMode
+        })
+      });
+    } catch (e) {
+      console.error("Failed to start recording:", e);
+    }
+  };
+
+  const stopAssessment = async () => {
+    try {
+      await fetch(`${CONFIG.VIDEO_BASE_URL}/api/stop_recording/${id}`, { method: 'POST' });
+    } catch (e) {
+      console.error("Failed to stop recording:", e);
+    }
   };
 
   // ─── INLINE EDIT CLEAN ───
@@ -161,267 +210,326 @@ export default function PatientDetailPage() {
 
   return (
 
-  <div className="flex flex-col">
+    <div className="flex flex-col">
 
-    {/* ─── HEADER ─── */}
-    <div className="sticky top-16 z-10 px-10 pt-4 pb-2 bg-white border-b border-[#f0e8e0]">
+      {/* ─── HEADER ─── */}
+      <div className="sticky top-16 z-10 px-10 pt-4 pb-2 bg-white border-b border-[#f0e8e0]">
 
-      <div className="flex items-center justify-between pb-3">
+        <div className="flex items-center justify-between pb-3">
 
-        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4">
 
-          {/* Avatar */}
-          <div
-            className="w-12 h-12 rounded-full flex items-center justify-center text-white font-semibold text-sm"
-            style={{ background: theme.colors.primaryGradient }}
-          >
-            {initials}
-          </div>
-
-          {/* Name + Meta */}
-          <div>
-            <div className="text-[20px] font-semibold tracking-tight text-[#3d3129]">
-              {name} {surname}
+            {/* Avatar */}
+            <div
+              className="w-12 h-12 rounded-full flex items-center justify-center text-white font-semibold text-sm"
+              style={{ background: theme.colors.primaryGradient }}
+            >
+              {initials}
             </div>
 
-            <div className="text-[13px] text-[#b0a49a]">
-              {calculateAge(birthDate)} Jahre
-              {gender && ` • ${
-                gender === "male"
+            {/* Name + Meta */}
+            <div>
+              <div className="text-[20px] font-semibold tracking-tight text-[#3d3129]">
+                {name} {surname}
+              </div>
+
+              <div className="text-[13px] text-[#b0a49a]">
+                {calculateAge(birthDate)} Jahre
+                {gender && ` • ${gender === "male"
                   ? "Männlich"
                   : gender === "female"
-                  ? "Weiblich"
-                  : "Divers"
-              }`}
+                    ? "Weiblich"
+                    : "Divers"
+                  }`}
+              </div>
             </div>
+
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => startAssessment("sagittal")}
+              className="text-[13px] bg-[#E8594F] text-white px-4 py-1.5 rounded-md hover:bg-red-600 transition-colors font-medium shadow-sm"
+            >
+              Sagittal Assessment
+            </button>
+            <button
+              onClick={() => startAssessment("frontal")}
+              className="text-[13px] border border-[#E8594F] text-[#E8594F] px-4 py-1.5 rounded-md hover:bg-[#faf5f0] transition-colors font-medium"
+            >
+              Frontal Assessment
+            </button>
+            <button
+              onClick={stopAssessment}
+              className="text-[13px] bg-[#3d3129] text-white px-4 py-1.5 rounded-md hover:bg-black transition-colors font-medium shadow-sm ml-2"
+            >
+              Stop
+            </button>
+            {/* Delete */}
+            <button
+              onClick={handleDelete}
+              className="text-[13px] text-red-500 hover:underline ml-4"
+            >
+              Löschen
+            </button>
           </div>
 
         </div>
 
-        {/* Delete */}
-        <button
-          onClick={handleDelete}
-          className="text-[13px] text-red-500 hover:underline"
-        >
-          Löschen
-        </button>
+        {/* ─── NAVIGATION ─── */}
+        <div className="flex gap-6 text-[13px] mt-2">
+
+          <div
+            onClick={() => setActiveTab("overview")}
+            className={`relative pb-3 cursor-pointer transition-colors ${activeTab === "overview" ? "font-medium text-[#3d3129]" : "text-[#b0a49a] hover:text-[#3d3129]"}`}
+          >
+            Übersicht
+            {activeTab === "overview" && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-[#E8594F]" />}
+          </div>
+
+          <div
+            onClick={() => setActiveTab("history")}
+            className={`relative pb-3 cursor-pointer transition-colors ${activeTab === "history" ? "font-medium text-[#3d3129]" : "text-[#b0a49a] hover:text-[#3d3129]"}`}
+          >
+            Verlauf
+            {activeTab === "history" && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-[#E8594F]" />}
+          </div>
+
+          <div
+            onClick={() => setActiveTab("progress")}
+            className={`relative pb-3 cursor-pointer transition-colors ${activeTab === "progress" ? "font-medium text-[#3d3129]" : "text-[#b0a49a] hover:text-[#3d3129]"}`}
+          >
+            Fortschritt
+            {activeTab === "progress" && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-[#E8594F]" />}
+          </div>
+
+          <div
+            onClick={() => setActiveTab("rom")}
+            className={`relative pb-3 cursor-pointer transition-colors ${activeTab === "rom" ? "font-medium text-[#3d3129]" : "text-[#b0a49a] hover:text-[#3d3129]"}`}
+          >
+            ROM
+            {activeTab === "rom" && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-[#E8594F]" />}
+          </div>
+
+          <div
+            onClick={() => setActiveTab("motion")}
+            className={`relative pb-3 cursor-pointer transition-colors ${activeTab === "motion" ? "font-medium text-[#3d3129]" : "text-[#b0a49a] hover:text-[#3d3129]"}`}
+          >
+            Bewegungsanalyse
+            {activeTab === "motion" && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-[#E8594F]" />}
+          </div>
+
+        </div>
 
       </div>
 
-      {/* ─── NAVIGATION ─── */}
-      <div className="flex gap-6 text-[13px] mt-2">
+      {/* ─── CONTENT ─── */}
+      <div className="px-10 py-8">
 
-        <div 
-          onClick={() => setActiveTab("overview")}
-          className={`relative pb-3 cursor-pointer transition-colors ${activeTab === "overview" ? "font-medium text-[#3d3129]" : "text-[#b0a49a] hover:text-[#3d3129]"}`}
-        >
-          Übersicht
-          {activeTab === "overview" && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-[#E8594F]" />}
-        </div>
+        {activeTab === "overview" ? (
+          <div className="grid grid-cols-[1fr_360px] gap-10">
 
-        <div 
-          onClick={() => setActiveTab("history")}
-          className={`relative pb-3 cursor-pointer transition-colors ${activeTab === "history" ? "font-medium text-[#3d3129]" : "text-[#b0a49a] hover:text-[#3d3129]"}`}
-        >
-          Verlauf
-          {activeTab === "history" && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-[#E8594F]" />}
-        </div>
-
-      </div>
-
-    </div>
-
-    {/* ─── CONTENT ─── */}
-    <div className="px-10 py-8">
-
-      {activeTab === "overview" ? (
-        <div className="grid grid-cols-[1fr_360px] gap-10">
-
-          {/* ─── LEFT: STAMMDATEN ─── */}
-          <Card title="Stammdaten">
-            {/* ... Stammdaten content ... */}
-            <div className="text-xs text-[#b0a49a] mb-4 uppercase tracking-wide">
-              Basisdaten
-            </div>
-
-            <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
-
-              <div className="text-[#b0a49a]">Vorname</div>
-              <InlineEdit field="firstName" value={name} onChange={setName} />
-
-              <div className="text-[#b0a49a]">Nachname</div>
-              <InlineEdit field="surname" value={surname} onChange={setSurname} />
-
-              <div className="text-[#b0a49a]">Geburtsdatum</div>
-              <InlineEdit
-                field="birthDate"
-                value={birthDate}
-                onChange={setBirthDate}
-                type="date"
-              />
-
-              <div className="text-[#b0a49a]">Alter</div>
-              <div className="text-[#3d3129]">
-                {calculateAge(birthDate)} Jahre
+            {/* ─── LEFT: STAMMDATEN ─── */}
+            <Card title="Stammdaten">
+              {/* ... Stammdaten content ... */}
+              <div className="text-xs text-[#b0a49a] mb-4 uppercase tracking-wide">
+                Basisdaten
               </div>
 
-              <div className="text-[#b0a49a]">Geschlecht</div>
-              <InlineEdit
-                field="gender"
-                value={
-                  gender === "male"
-                    ? "Männlich"
-                    : gender === "female"
-                    ? "Weiblich"
-                    : gender === "other"
-                    ? "Divers"
-                    : ""
-                }
-                onChange={(val) => {
-                  const map = {
-                    "Männlich": "male",
-                    "Weiblich": "female",
-                    "Divers": "other",
-                  };
-                  setGender(map[val] || val);
-                }}
-              />
+              <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
 
-            </div>
+                <div className="text-[#b0a49a]">Vorname</div>
+                <InlineEdit field="firstName" value={name} onChange={setName} />
 
-            <div className="border-t border-[#f0e8e0] my-6" />
+                <div className="text-[#b0a49a]">Nachname</div>
+                <InlineEdit field="surname" value={surname} onChange={setSurname} />
 
-            <div className="text-xs text-[#b0a49a] mb-4 uppercase tracking-wide">
-              System
-            </div>
+                <div className="text-[#b0a49a]">Geburtsdatum</div>
+                <InlineEdit
+                  field="birthDate"
+                  value={birthDate}
+                  onChange={setBirthDate}
+                  type="date"
+                />
 
-            <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
+                <div className="text-[#b0a49a]">Alter</div>
+                <div className="text-[#3d3129]">
+                  {calculateAge(birthDate)} Jahre
+                </div>
 
-              <div className="text-[#b0a49a]">Therapeut</div>
-              <div className="text-[#3d3129]">
-                {patient.createdByName || "-"}
-              </div>
-
-              <div className="text-[#b0a49a]">Erstellt am</div>
-              <div className="text-[#3d3129]">
-                {patient.createdAt?.toDate
-                  ? patient.createdAt.toDate().toLocaleDateString()
-                  : "-"}
-              </div>
-
-            </div>
-
-          </Card>
-
-          {/* ─── RIGHT: MOCK DASHBOARD ─── */}
-          <div className="flex flex-col gap-6">
-
-            {/* SCORE */}
-            <Card title="Aktueller Status">
-
-              <div className="text-3xl font-bold text-[#3d3129]">
-                16 / 21
-              </div>
-
-              <div className="text-sm text-[#b0a49a] mt-1">
-                letzter FMS Score
-              </div>
-
-              <div className="mt-4 h-2 bg-[#f5f0ea] rounded-full overflow-hidden">
-                <div
-                  className="h-full"
-                  style={{
-                    width: "76%",
-                    background: theme.colors.primaryGradient,
+                <div className="text-[#b0a49a]">Geschlecht</div>
+                <InlineEdit
+                  field="gender"
+                  value={
+                    gender === "male"
+                      ? "Männlich"
+                      : gender === "female"
+                        ? "Weiblich"
+                        : gender === "other"
+                          ? "Divers"
+                          : ""
+                  }
+                  onChange={(val) => {
+                    const map = {
+                      "Männlich": "male",
+                      "Weiblich": "female",
+                      "Divers": "other",
+                    };
+                    setGender(map[val] || val);
                   }}
                 />
+
               </div>
 
-              <div className="text-xs text-green-500 mt-2">
-                +2 Verbesserung
+              <div className="border-t border-[#f0e8e0] my-6" />
+
+              <div className="text-xs text-[#b0a49a] mb-4 uppercase tracking-wide">
+                System
               </div>
 
-            </Card>
+              <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
 
-            {/* SESSIONS */}
-            <Card title="Behandlung">
-
-              <div className="flex justify-between items-center">
-
-                <div>
-                  <div className="text-2xl font-bold text-[#3d3129]">
-                    12
-                  </div>
-                  <div className="text-sm text-[#b0a49a]">
-                    Sessions gesamt
-                  </div>
+                <div className="text-[#b0a49a]">Therapeut</div>
+                <div className="text-[#3d3129]">
+                  {patient.createdByName || "-"}
                 </div>
 
-                <div className="text-right">
-                  <div className="text-sm font-medium text-[#3d3129]">
-                    2 / Woche
-                  </div>
-                  <div className="text-xs text-[#b0a49a]">
-                    Frequenz
-                  </div>
+                <div className="text-[#b0a49a]">Erstellt am</div>
+                <div className="text-[#3d3129]">
+                  {patient.createdAt?.toDate
+                    ? patient.createdAt.toDate().toLocaleDateString()
+                    : "-"}
                 </div>
 
               </div>
 
             </Card>
 
-            {/* NEXT SESSION */}
-            <Card title="Nächster Termin">
+            {/* ─── RIGHT: DASHBOARD ─── */}
+            <div className="flex flex-col gap-6">
 
-              <div className="text-lg font-semibold text-[#3d3129]">
-                12. April 2026
-              </div>
+              {/* SCORE */}
+              <Card title="Aktueller Status">
+                {(() => {
+                  const latestSession = history[0];
+                  const scoreText = latestSession && latestSession.fms_score !== null
+                    ? `${latestSession.fms_score} / ${latestSession.fms_max || '?'}`
+                    : "–";
+                  const scorePercent = latestSession && latestSession.fms_max
+                    ? (latestSession.fms_score / latestSession.fms_max) * 100
+                    : 0;
 
-              <div className="text-sm text-[#b0a49a] mt-1">
-                09:30 Uhr • Praxis
-              </div>
+                  let improvementText = "";
+                  let improvementColor = "text-[#b0a49a]";
+                  if (history.length >= 2 && latestSession.fms_score !== null && history[1].fms_score !== null) {
+                    const diff = latestSession.fms_score - history[1].fms_score;
+                    if (diff > 0) {
+                      improvementText = `+${diff} Verbesserung`;
+                      improvementColor = "text-green-500";
+                    } else if (diff < 0) {
+                      improvementText = `${diff} Verschlechterung`;
+                      improvementColor = "text-red-500";
+                    } else {
+                      improvementText = "Keine Veränderung";
+                    }
+                  }
 
-              <div className="mt-3 text-xs text-[#b0a49a]">
-                geplant vor 3 Tagen
-              </div>
+                  return (
+                    <>
+                      <div className="text-3xl font-bold text-[#3d3129]">
+                        {scoreText}
+                      </div>
 
-            </Card>
+                      <div className="text-sm text-[#b0a49a] mt-1">
+                        letzter FMS Score
+                      </div>
 
-            {/* SCREENINGS */}
-            <Card title="Letzte Screenings">
+                      <div className="mt-4 h-2 bg-[#f5f0ea] rounded-full overflow-hidden">
+                        <div
+                          className="h-full transition-all duration-500"
+                          style={{
+                            width: `${scorePercent}%`,
+                            background: theme.colors.primaryGradient,
+                          }}
+                        />
+                      </div>
 
-              <div className="flex flex-col gap-3 text-sm">
+                      {improvementText && (
+                        <div className={`text-xs mt-2 ${improvementColor}`}>
+                          {improvementText}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </Card>
 
-                <div className="flex justify-between">
-                  <span>20.03.2026</span>
-                  <span className="font-medium">16 / 21</span>
+              {/* SESSIONS */}
+              <Card title="Behandlung">
+
+                <div className="flex justify-between items-center">
+
+                  <div>
+                    <div className="text-2xl font-bold text-[#3d3129]">
+                      {history.length}
+                    </div>
+                    <div className="text-sm text-[#b0a49a]">
+                      Sessions gesamt
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <div className="text-sm font-medium text-[#3d3129]">
+                      {history.length > 0 ? "Aktiv" : "-"}
+                    </div>
+                    <div className="text-xs text-[#b0a49a]">
+                      Status
+                    </div>
+                  </div>
+
                 </div>
 
-                <div className="flex justify-between">
-                  <span>12.03.2026</span>
-                  <span className="font-medium">14 / 21</span>
+              </Card>
+
+              {/* SCREENINGS */}
+              <Card title="Letzte Screenings">
+
+                <div className="flex flex-col gap-3 text-sm">
+                  {history.slice(0, 3).map((session, i) => {
+                    const d = new Date(session._time);
+                    const dateStr = d.toLocaleDateString("de-DE", { day: '2-digit', month: '2-digit', year: 'numeric' });
+                    const scoreStr = session.fms_score !== null ? `${session.fms_score} / ${session.fms_max || '?'}` : "–";
+                    return (
+                      <div key={i} className="flex justify-between">
+                        <span>{dateStr}</span>
+                        <span className="font-medium">{scoreStr}</span>
+                      </div>
+                    );
+                  })}
+                  {history.length === 0 && (
+                    <div className="text-[#b0a49a] text-xs">Keine Aufnahmen vorhanden</div>
+                  )}
                 </div>
 
-                <div className="flex justify-between">
-                  <span>01.03.2026</span>
-                  <span className="font-medium">13 / 21</span>
-                </div>
+              </Card>
 
-              </div>
-
-            </Card>
+            </div>
 
           </div>
+        ) : activeTab === "history" ? (
+          <PatientHistory patient={patient} />
+        ) : activeTab === "rom" ? (
+          <PatientRom history={history} />
+        ) : activeTab === "motion" ? (
+          <PatientMotionAnalysis patient={patient} history={history} />
+        ) : (
+          <PatientProgress history={history} />
+        )}
 
-        </div>
-      ) : (
-        <PatientHistory patient={patient} />
-      )}
 
+      </div>
 
     </div>
-
-  </div>
 
   );
 }

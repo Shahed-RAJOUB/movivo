@@ -55,7 +55,7 @@ export default function NewPatientPage() {
   };
 
   return (
-    <div className="max-w-3xl">
+    <div className="max-w-4xl p-8 lg:pl-16 lg:pt-12">
       
       {/* ─── TITLE ─── */}
       <h2
@@ -90,7 +90,7 @@ export default function NewPatientPage() {
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-8">
 
           {/* Error */}
           {error && (
